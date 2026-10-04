@@ -172,6 +172,24 @@ The script expects the following columns in the CSV file:
 - `latitude`: Latitude coordinate
 - `longitude`: Longitude coordinate
 
+## Known data issue: a few addresses point to the wrong place
+
+About 190 parcels of 273,000 (0.07%) carry a street address that disagrees with
+where the county's own parcel polygon sits. `R72 08705 0033` is recorded as
+20 W Fourth St but lies roughly a mile west, out where the 1000 block is.
+Geocoding such an address returns the wrong location and nothing in the data
+says so.
+
+These are the county's records and this service passes them through unchanged —
+inventing a corrected house number would be worse. Every build writes the
+current list to `address_outliers.csv` (`report_address_outliers` in
+`fetch_parcels.py`), which is the file to send the Auditor if you want them
+fixed at source.
+
+The check compares only within a taxing district. Montgomery County has many
+municipalities and most have a Main St, so comparing by street name alone
+flags thousands of parcels that are simply in another town.
+
 ## Notes
 
 - Address searches are case-insensitive and support partial matches

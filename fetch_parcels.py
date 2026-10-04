@@ -56,6 +56,54 @@ def full_address(a: dict) -> str:
     return " ".join(parts).upper()
 
 
+def report_address_outliers(con, out_csv: str = "address_outliers.csv") -> int:
+    """Flag parcels sitting far from others with a similar house number.
+
+    The county's address fields and its parcel geometry occasionally disagree —
+    R72 08705 0033 is recorded as 20 W Fourth St but sits where the 1000 block
+    is, about a mile west. Geocoding it returns the wrong place, and nothing in
+    the data says so.
+
+    Compare only within a taxing district: Montgomery County has many
+    municipalities and most of them have a Main St, so comparing by street name
+    alone flags thousands of parcels that are simply in another town.
+
+    This reports; it never edits. Inventing a corrected house number would be
+    worse than passing the county's own record through.
+    """
+    import collections, csv as _csv, re as _re, statistics
+    groups = collections.defaultdict(list)
+    for addr, pid, lat, lon in con.execute(
+            "SELECT full_address, parcel_id, latitude, longitude FROM parcels WHERE full_address <> ''"):
+        m = _re.match(r"^(\d+)\s+(.*)$", addr or "")
+        if not (m and lat and lon):
+            continue
+        groups[(pid.split()[0] if pid else "?", m.group(2))].append((int(m.group(1)), addr, pid, lat, lon))
+
+    flagged = []
+    for (district, street), items in groups.items():
+        if len(items) < 12:
+            continue
+        for num, addr, pid, lat, lon in items:
+            near = [i for i in items if abs(i[0] - num) <= 40 and i[2] != pid]
+            if len(near) < 3:
+                continue
+            nlat = statistics.median(i[3] for i in near)
+            nlon = statistics.median(i[4] for i in near)
+            miles = (((lat - nlat) ** 2 + (lon - nlon) ** 2) ** 0.5) * 69
+            if miles > 0.8:
+                flagged.append((round(miles, 2), addr, pid, district, lat, lon))
+
+    flagged.sort(reverse=True)
+    with open(out_csv, "w", newline="") as fh:
+        w = _csv.writer(fh)
+        w.writerow(["miles_from_neighbours", "address", "parcel_id", "district", "latitude", "longitude"])
+        w.writerows(flagged)
+    print(f"  {len(flagged)} addresses sit far from others with a similar number "
+          f"-> {out_csv} (county records; reported, not corrected)", file=sys.stderr)
+    return len(flagged)
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default="geocoder.db")
@@ -106,6 +154,8 @@ def main() -> int:
         print(f"  {written:,} / {total:,}", file=sys.stderr, flush=True)
         if len(feats) < PAGE:
             break
+
+    report_address_outliers(con)
 
     con.execute("CREATE INDEX idx_parcel_id ON parcels(parcel_id)")
     con.execute("CREATE INDEX idx_full_address ON parcels(full_address)")
