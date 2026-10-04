@@ -12,7 +12,10 @@ from contextlib import contextmanager
 from fastapi import FastAPI, HTTPException, Query
 
 DB_FILE = os.environ.get("GEOCODER_DB", "geocoder.db")
-MAX_RESULTS = 50
+# Address matching is a substring scan returning one row per parcel, so a single
+# downtown street can run past 50 rows before all its distinct addresses appear.
+# Callers looking for "what is near this number" need the whole street.
+MAX_RESULTS = 250
 
 app = FastAPI(
     title="Montgomery County Parcel Geocoder",
@@ -82,7 +85,7 @@ def geocode(
             ).fetchall()
         else:
             rows = conn.execute(
-                "SELECT * FROM parcels WHERE full_address LIKE ? LIMIT ?",
+                "SELECT * FROM parcels WHERE full_address LIKE ? ORDER BY full_address LIMIT ?",
                 (f"%{address.upper()}%", limit),
             ).fetchall()
 
