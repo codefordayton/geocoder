@@ -16,6 +16,8 @@ COPY app.py .
 ENV PORT=8080
 EXPOSE 8080
 
-# Shell form so $PORT expands at runtime. Bind "::" (dual-stack) so the service
-# is reachable over Railway's IPv6-only private network as well as IPv4.
-CMD exec uvicorn app:app --host :: --port ${PORT}
+# Shell form so $PORT expands at runtime. Bind 0.0.0.0: Railway's public ingress
+# reaches the container over IPv4, and binding "::" made uvicorn IPv6-only, which
+# served private networking but 502'd every public request. Callers use the
+# public URL (this service is public on purpose — other CfD projects use it).
+CMD exec uvicorn app:app --host 0.0.0.0 --port ${PORT}
